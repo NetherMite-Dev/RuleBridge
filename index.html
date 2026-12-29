@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RuleBridge — AI Coding Agent Rules Converter, Harness Linter & Context Sync</title>
+  <style>
+    :root {
+      --bg: #0b1018;
+      --surface: #111827;
+      --surface-alt: #161f30;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f1f5f9;
+      --text-soft: #cbd5e1;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.16);
+      --accent-text: #a7f3d0;
+      --error: #f87171;
+      --error-soft: rgba(248, 113, 113, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.14);
+      --info: #60a5fa;
+      --info-soft: rgba(96, 165, 250, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    a { color: inherit; }
+
+    .shell {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-text);
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      font-size: clamp(1.5rem, 2.8vw, 2.05rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      color: var(--text);
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-top: 6px;
+      max-width: 66ch;
+    }
+
+    .top-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .btn:hover { background-color: var(--surface-alt); border-color: var(--border-strong); color: var(--text); }
+
+    .btn-primary {
+      background: var(--accent-soft);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: var(--accent-text);
+    }
+
+    .btn-primary:hover { background-color: rgba(16, 185, 129, 0.25); color: var(--text); }
+
+    .btn:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    .tab-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Score Strip */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 860px) {
+      .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .kpi-val {
+      margin-top: 4px;
+      font-size: 1.35rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .kpi-val.good { color: var(--accent-text); }
+    .kpi-val.warn { color: var(--warn); }
+    .kpi-val.bad { color: var(--error); }
+
+    /* Workspace Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .controls-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select, input[type="text"] {
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12.5px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 410px;
+      padding: 16px;
+      border: none;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      display: block;
+    }
+
+    .panel-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); background-color: rgba(255, 255, 255, 0.05); }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent-soft);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: var(--accent-text);
+    }
+
+    .panel-body {
+      padding: 16px;
+    }
+
+    .finding-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .finding {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: var(--bg);
+    }
+
+    .finding-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .sev {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .sev-error { background: var(--error-soft); color: var(--error); }
+    .sev-warn { background: var(--warn-soft); color: var(--warn); }
+    .sev-info { background: var(--info-soft); color: var(--info); }
+
+    .rule-id {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .finding-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .finding-detail {
+      font-size: 12.5px;
+      color: var(--text-soft);
+      line-height: 1.5;
+    }
+
+    .pass-banner {
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .convert-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+      cursor: pointer;
+    }
+
+    pre.output {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text);
+      overflow-x: auto;
+      max-height: 360px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .bundle-files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .file-pill {
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-soft);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .file-pill.active {
+      background: var(--accent-soft);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: var(--accent-text);
+    }
+
+    .drop-active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .hidden { display: none; }
+
+    .status-toast {
+      font-size: 12px;
+      color: var(--accent-text);
+      min-height: 18px;
+    }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">100% Offline Workbench &middot; Zero External CDNs</div>
+        <h1>RuleBridge</h1>
+        <p class="subtitle">
+          Lint, auto-fix, and convert AI coding agent rules across AGENTS.md, CLAUDE.md, Cursor .mdc, GitHub Copilot, Windsurf, and Gemini CLI from one canonical source.
+        </p>
+      </div>
+      <div class="top-actions">
+        <label class="btn" for="file-upload">Open File</label>
+        <input id="file-upload" type="file" class="hidden" accept=".md,.mdc,.txt,.cursorrules,.windsurfrules" />
+        <button type="button" id="autofix-btn" class="btn btn-primary">Auto-Fix Issues</button>
+        <a href="SKILL.md" class="btn">SKILL.md</a>
+      </div>
+    </header>
+
+    <section class="kpi-row" aria-label="Harness audit summary">
+      <div class="kpi">
+        <div class="kpi-label">Harness Score</div>
+        <div id="kpi-score" class="kpi-val good">100/100</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Detected Format</div>
+        <div id="kpi-format" class="kpi-val">AGENTS.md</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Lines / Budget</div>
+        <div id="kpi-lines" class="kpi-val">0 / 150</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Est. Context Tokens</div>
+        <div id="kpi-tokens" class="kpi-val">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Errors / Warnings</div>
+        <div id="kpi-issues" class="kpi-val">0 / 0</div>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel" id="editor-panel">
+        <div class="panel-head">
+          <span class="panel-title">Source Rule File (paste or drag-and-drop)</span>
+          <div class="controls-inline">
+            <select id="preset-select" aria-label="Load example rule file">
+              <option value="">Load example...</option>
+              <option value="broken-mdc">Broken Cursor .mdc + Drift</option>
+              <option value="claude-imports">CLAUDE.md with @imports</option>
+              <option value="clean-agents">Clean Canonical AGENTS.md</option>
+            </select>
+            <select id="source-format" aria-label="Source format override">
+              <option value="auto">Format: Auto-detect</option>
+              <option value="agents">AGENTS.md</option>
+              <option value="claude">CLAUDE.md</option>
+              <option value="cursor-mdc">Cursor .mdc</option>
+              <option value="cursorrules">Legacy .cursorrules</option>
+              <option value="copilot">GitHub Copilot</option>
+              <option value="windsurf">Windsurf</option>
+              <option value="gemini">GEMINI.md</option>
+            </select>
+          </div>
+        </div>
+        <textarea id="source-input" spellcheck="false" aria-label="Agent rules source editor"></textarea>
+        <div class="panel-foot">
+          <span id="status-toast" class="status-toast" aria-live="polite"></span>
+          <span>Runs locally in your browser. Zero data leaves this device.</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div class="tabs" role="tablist" aria-label="Output views">
+            <button type="button" class="tab-btn" role="tab" data-tab="lint" aria-selected="true">Lint Audit</button>
+            <button type="button" class="tab-btn" role="tab" data-tab="convert" aria-selected="false">Convert</button>
+            <button type="button" class="tab-btn" role="tab" data-tab="bundle" aria-selected="false">Single-Source Sync</button>
+          </div>
+          <div class="controls-inline">
+            <button type="button" id="copy-output-btn" class="btn">Copy</button>
+            <button type="button" id="download-output-btn" class="btn">Download</button>
+          </div>
+        </div>
+
+        <div id="tab-lint" class="panel-body" role="tabpanel">
+          <div id="findings-container" class="finding-list"></div>
+        </div>
+
+        <div id="tab-convert" class="panel-body hidden" role="tabpanel">
+          <div class="convert-bar">
+            <select id="target-format" aria-label="Target format">
+              <option value="agents">Target: AGENTS.md</option>
+              <option value="claude">Target: CLAUDE.md</option>
+              <option value="cursor-mdc">Target: .cursor/rules/project.mdc</option>
+              <option value="copilot">Target: .github/copilot-instructions.md</option>
+              <option value="windsurf">Target: .windsurfrules</option>
+              <option value="gemini">Target: GEMINI.md</option>
+            </select>
+            <input id="mdc-globs" type="text" placeholder="Optional .mdc globs (e.g. **/*.ts)" class="hidden" aria-label="Cursor .mdc glob pattern" />
+            <label id="bridge-wrap" class="checkbox-label hidden">
+              <input id="claude-bridge-chk" type="checkbox" checked />
+              2-line @AGENTS.md bridge
+            </label>
+          </div>
+          <pre id="convert-output" class="output"></pre>
+        </div>
+
+        <div id="tab-bundle" class="panel-body hidden" role="tabpanel">
+          <div id="bundle-pills" class="bundle-files" role="group" aria-label="Synced bundle files"></div>
+          <pre id="bundle-output" class="output"></pre>
+        </div>
+      </section>
+    </div>
+
+    <footer>
+      <span>RuleBridge v1.0 &middot; Companion CLI: <code>node cli/rulebridge.mjs audit . --fail-on-error</code></span>
+      <span>MIT License &copy; 2026 <a href="https://github.com/NetherMite-Dev/RuleBridge" target="_blank" rel="noopener noreferrer">NetherMite-Dev</a></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const FORMAT_LABELS = {
+        agents: "AGENTS.md",
+        claude: "CLAUDE.md",
+        "cursor-mdc": "Cursor .mdc",
+        cursorrules: ".cursorrules",
+        copilot: "Copilot",
+        windsurf: "Windsurf",
+        gemini: "GEMINI.md"
+      };
+
+      const FORMAT_FILENAMES = {
+        agents: "AGENTS.md",
+        claude: "CLAUDE.md",
+        "cursor-mdc": "project.mdc",
+        copilot: "copilot-instructions.md",
+        windsurf: ".windsurfrules",
+        gemini: "GEMINI.md"
+      };
+
+      const PRESETS = {
+        "broken-mdc": `---
+description: TypeScript API guidelines
+globs: **/*.ts
+alwaysApply: "yes"
+---
+
+# Project Rules
+
+@docs/architecture.md
+
+## Testing
+Run \`npm test\` before every commit.
+Also run \`pnpm test\` when updating shared packages.
+
+## Style
+Write clean code and follow best practices.
+Local fixtures live in /Users/dev/work/fixtures.
+
+## Testing
+Always run \`yarn test\` for integration suites.
+`,
+        "claude-imports": `# CLAUDE.md
+
+@AGENTS.md
+@docs/api-conventions.md
+
+Use /compact when switching subsystems.
+
+## Verification
+- Run \`npm test\`
+- Run \`npm run lint\`
+`,
+        "clean-agents": `# AGENTS.md
+
+## Stack & Commands
+- Runtime: Node.js 20+ (ESM), TypeScript strict mode, pnpm workspaces.
+- Install: \`pnpm install --frozen-lockfile\`
+- Test: \`pnpm test\`
+- Typecheck & lint: \`pnpm run check\`
+
+## Architecture & Conventions
+- Keep domain logic in \`src/core/\` free of HTTP or framework imports.
+- Validate all external payloads with Zod schemas at route boundaries.
+
+## Safety & Protected Paths
+- Never commit \`.env\`, private keys, or credentials; reference \`\${ENV_VAR}\` placeholders.
+- Do not run destructive git commands (\`git push --force\`, \`git reset --hard\`) or edit applied files in \`migrations/\`.
+`
+      };
+
+      const sourceInput = document.getElementById("source-input");
+      const sourceFormatEl = document.getElementById("source-format");
+      const presetSelect = document.getElementById("preset-select");
+      const targetFormatEl = document.getElementById("target-format");
+      const mdcGlobsEl = document.getElementById("mdc-globs");
+      const bridgeWrap = document.getElementById("bridge-wrap");
+      const bridgeChk = document.getElementById("claude-bridge-chk");
+      const findingsContainer = document.getElementById("findings-container");
+      const convertOutput = document.getElementById("convert-output");
+      const bundlePills = document.getElementById("bundle-pills");
+      const bundleOutput = document.getElementById("bundle-output");
+      const statusToast = document.getElementById("status-toast");
+      const editorPanel = document.getElementById("editor-panel");
+
+      const kpiScore = document.getElementById("kpi-score");
+      const kpiFormat = document.getElementById("kpi-format");
+      const kpiLines = document.getElementById("kpi-lines");
+      const kpiTokens = document.getElementById("kpi-tokens");
+      const kpiIssues = document.getElementById("kpi-issues");
+
+      const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+      const tabPanels = {
+        lint: document.getElementById("tab-lint"),
+        convert: document.getElementById("tab-convert"),
+        bundle: document.getElementById("tab-bundle")
+      };
+
+      let activeTab = "lint";
+      let activeBundleFile = "AGENTS.md";
+      let currentFileName = "";
+      let currentBundle = {};
+      let currentReport = null;
+
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function showToast(msg) {
+        statusToast.textContent = msg;
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => { statusToast.textContent = ""; }, 2600);
+      }
+
+      function estimateTokens(text) {
+        const cleaned = String(text || "").trim();
+        if (!cleaned) return 0;
+        const words = cleaned.split(/\s+/).length;
+        return Math.max(Math.ceil(cleaned.length / 4), Math.ceil(words * 1.3));
+      }
+
+      function parseFrontmatter(raw) {
+        const text = String(raw || "").replace(/\r\n/g, "\n");
+        const match = text.match(/^---\n([\s\S]*?)\n---\n?/);
+        if (!match) return { hasFrontmatter: false, rawFrontmatter: "", fields: {}, body: text };
+        const fields = {};
+        for (const line of match[1].split("\n")) {
+          const kv = line.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+          if (kv) fields[kv[1]] = kv[2].trim();
+        }
+        return { hasFrontmatter: true, rawFrontmatter: match[1], fields, body: text.slice(match[0].length) };
+      }
+
+      function detectFormat(raw, filePath) {
+        const lower = String(filePath || "").toLowerCase().replace(/\\/g, "/");
+        if (lower.endsWith("agents.md")) return "agents";
+        if (lower.endsWith("claude.md")) return "claude";
+        if (lower.endsWith("gemini.md")) return "gemini";
+        if (lower.endsWith(".mdc")) return "cursor-mdc";
+        if (lower.endsWith(".cursorrules")) return "cursorrules";
+        if (lower.endsWith("copilot-instructions.md")) return "copilot";
+        if (lower.endsWith(".windsurfrules")) return "windsurf";
+        const fm = parseFrontmatter(raw);
+        if (fm.hasFrontmatter && ("globs" in fm.fields || "alwaysApply" in fm.fields)) return "cursor-mdc";
+        if (/^@[A-Za-z0-9_./-]+\.md\b/m.test(raw) || /^\/compact\b/m.test(raw)) return "claude";
+        if (/#\s*GEMINI\.md/i.test(raw)) return "gemini";
+        return "agents";
+      }
+
+      function lintRules(raw, forcedFormat) {
+        const text = String(raw || "").replace(/\r\n/g, "\n");
+        const format = forcedFormat && forcedFormat !== "auto" ? forcedFormat : detectFormat(text, currentFileName);
+        const fm = parseFrontmatter(text);
+        const lineCount = text ? text.split("\n").length : 0;
+        const estTokens = estimateTokens(text);
+        const findings = [];
+        const add = (id, severity, title, detail) => findings.push({ id, severity, title, detail });
+
+        if (lineCount > 150 || estTokens > 2000) {
+          add("RB-01", "warn", "Root instruction file exceeds context budget",
+            `${lineCount} lines (~${estTokens} tokens). Keep root rules under 150 lines (~2,000 tokens) and link deep specs in docs/.`);
+        }
+
+        if (fm.hasFrontmatter && fm.fields.globs !== undefined) {
+          const g = fm.fields.globs;
+          const quoted = (g.startsWith('"') && g.endsWith('"')) || (g.startsWith("'") && g.endsWith("'"));
+          if (g && !quoted && g.startsWith("*")) {
+            add("RB-02", "error", "Unquoted YAML glob alias in .mdc frontmatter",
+              `globs: ${g} starts with *, which YAML treats as an alias token. Quote it as globs: "${g}".`);
+          }
+        }
+
+        if (fm.hasFrontmatter && fm.fields.alwaysApply !== undefined) {
+          const val = fm.fields.alwaysApply;
+          if (val !== "true" && val !== "false") {
+            add("RB-03", "error", "Non-boolean alwaysApply value in .mdc frontmatter",
+              `Found alwaysApply: ${val}. Cursor expects an unquoted boolean (true or false).`);
+          }
+        }
+
+        const claudeImports = fm.body.match(/^@[A-Za-z0-9_./-]+\.(?:md|txt|json|yml|yaml)\b/gm) || [];
+        const slashCmds = fm.body.match(/(?:^|\s)\/(?:compact|clear|init|memory)\b/g) || [];
+        if (format !== "claude" && (claudeImports.length > 0 || slashCmds.length > 0)) {
+          add("RB-04", "error", "Claude-specific @import or slash command in cross-agent file",
+            `Found ${claudeImports.length} @import(s) and ${slashCmds.length} slash command(s). Non-Claude agents ignore or treat these literally.`);
+        }
+
+        const pkgs = [];
+        if (/\bnpm\s+(?:run|install|ci|test)\b/.test(fm.body)) pkgs.push("npm");
+        if (/\bpnpm\s+(?:run|install|add|test)\b/.test(fm.body)) pkgs.push("pnpm");
+        if (/\byarn\s+(?:run|install|add|test)\b/.test(fm.body)) pkgs.push("yarn");
+        if (/\bbun\s+(?:run|install|add|test)\b/.test(fm.body)) pkgs.push("bun");
+        if (pkgs.length > 1) {
+          add("RB-05", "warn", "Conflicting package managers referenced",
+            `Detected mixed commands for ${pkgs.join(", ")}. Standardize on one package manager so agents do not corrupt lockfiles.`);
+        }
+
+        const h2Counts = new Map();
+        for (const line of fm.body.split("\n")) {
+          const m = line.match(/^##\s+(.+?)\s*$/);
+          if (m) {
+            const k = m[1].toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            h2Counts.set(k, (h2Counts.get(k) || 0) + 1);
+          }
+        }
+        const dupH2 = [...h2Counts.entries()].filter(([, c]) => c > 1).map(([k]) => k);
+        if (dupH2.length > 0) {
+          add("RB-06", "warn", "Duplicate H2 sections risk contradictory rules",
+            `Repeated headings: ${dupH2.join(", ")}. Merge duplicate sections so agents do not oscillate between rules.`);
+        }
+
+        const isClaudeBridge = format === "claude" && claudeImports.some((x) => /@AGENTS\.md/i.test(x)) && lineCount <= 12;
+        const hasVerify = /\b(npm\s+test|pnpm\s+test|yarn\s+test|bun\s+test|pytest|cargo\s+test|go\s+test|node\s+--test|tsc\b|eslint\b|ruff\b|vitest\b|jest\b)/i.test(fm.body);
+        if (!isClaudeBridge && !hasVerify) {
+          add("RB-07", "warn", "No runnable build, test, or lint command found",
+            "Include exact verification commands (e.g. npm test, pytest, cargo test) so coding agents can verify their own edits.");
+        }
+
+        const hasSafety = /\b(\.env|secret|credential|migration|force[- ]push|rm\s+-rf|never\s+commit|do\s+not\s+modify|protected)\b/i.test(fm.body);
+        if (!isClaudeBridge && !hasSafety) {
+          add("RB-08", "info", "No explicit safety or protected-path guardrail",
+            "State protected paths (.env, lockfiles, migrations) and forbidden destructive commands.");
+        }
+
+        const fluff = fm.body.match(/\b(write clean code|follow best practices|be careful|ensure high quality|make sure it works well)\b/gi) || [];
+        if (fluff.length > 0) {
+          add("RB-09", "info", "Vague, non-actionable instruction phrasing",
+            `Found generic filler (${[...new Set(fluff.map((s) => s.toLowerCase()))].join(", ")}). Replace with concrete linter or architectural rules.`);
+        }
+
+        const localPaths = fm.body.match(/(?:\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+|[A-Z]:\\Users\\[A-Za-z0-9._-]+)/g) || [];
+        if (localPaths.length > 0) {
+          add("RB-10", "error", "Hardcoded machine-specific local filesystem path",
+            `Found ${localPaths.length} personal path(s) (${localPaths[0]}). Replace with repo-relative paths or env vars.`);
+        }
+
+        const secretRe = /\b(?:api[_-]?key|access[_-]?token|secret[_-]?key|bearer)\s*[:=]\s*["']?[A-Za-z0-9_\-]{20,}["']?/i;
+        if (secretRe.test(fm.body)) {
+          add("RB-11", "error", "Possible hardcoded credential or token in rule file",
+            "Remove raw tokens from tracked rule files and reference environment variables like ${API_KEY}.");
+        }
+
+        if (format === "cursorrules") {
+          add("RB-12", "warn", "Legacy monolithic .cursorrules format detected",
+            "Migrate to scoped .cursor/rules/*.mdc files or a single-source AGENTS.md + agents-bridge.mdc.");
+        }
+
+        const penalties = { error: 18, warn: 9, info: 3 };
+        let score = 100;
+        for (const f of findings) score -= penalties[f.severity] || 0;
+        score = Math.max(0, score);
+
+        return {
+          format,
+          lineCount,
+          estTokens,
+          score,
+          errors: findings.filter((f) => f.severity === "error").length,
+          warnings: findings.filter((f) => f.severity === "warn").length,
+          findings
+        };
+      }
+
+      function autoFixRules(raw, targetFormat) {
+        const text = String(raw || "").replace(/\r\n/g, "\n");
+        const fm = parseFrontmatter(text);
+        let body = fm.body;
+        const format = targetFormat || detectFormat(text, currentFileName);
+
+        if (format !== "claude") {
+          body = body
+            .replace(/^@([A-Za-z0-9_./-]+\.(?:md|txt|json|yml|yaml))\s*$/gm, "See `$1` for additional guidelines.")
+            .replace(/(?:^|\s)\/(?:compact|clear|init|memory)\b/g, "");
+        }
+
+        const out = [];
+        const seenH2 = new Set();
+        for (const line of body.split("\n")) {
+          const m = line.match(/^##\s+(.+?)\s*$/);
+          if (m) {
+            const key = m[1].toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            if (seenH2.has(key)) continue;
+            seenH2.add(key);
+          }
+          out.push(line);
+        }
+        body = out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+
+        if (format === "cursor-mdc") {
+          const desc = (fm.fields.description || "Repository engineering guidelines").replace(/^["']|["']$/g, "");
+          const globs = (fm.fields.globs || "").replace(/^["']|["']$/g, "");
+          const alwaysApply = fm.fields.alwaysApply === "false" ? "false" : "true";
+          return [
+            "---",
+            `description: "${desc.replace(/"/g, '\\"')}"`,
+            ...(globs ? [`globs: "${globs}"`] : []),
+            `alwaysApply: ${alwaysApply}`,
+            "---",
+            "",
+            body
+          ].join("\n");
+        }
+        return body;
+      }
+
+      function convertRules(raw, targetFormat) {
+        const fixedBody = parseFrontmatter(autoFixRules(raw, targetFormat)).body.trim();
+        if (targetFormat === "cursor-mdc") {
+          const globs = mdcGlobsEl.value.trim().replace(/^["']|["']$/g, "");
+          const lines = [
+            "---",
+            'description: "Repository rules synced from AGENTS.md"',
+            ...(globs ? [`globs: "${globs}"`] : []),
+            `alwaysApply: ${globs ? "false" : "true"}`,
+            "---",
+            "",
+            fixedBody,
+            ""
+          ];
+          return lines.join("\n");
+        }
+        if (targetFormat === "claude" && bridgeChk.checked) {
+          return "@AGENTS.md\n\n<!-- Claude Code automatically imports AGENTS.md above. Keep Claude-only overrides minimal below. -->\n";
+        }
+        return `${fixedBody}\n`;
+      }
+
+      function buildSyncBundle(raw) {
+        const canonical = parseFrontmatter(autoFixRules(raw, "agents")).body.trim() + "\n";
+        return {
+          "AGENTS.md": canonical,
+          "CLAUDE.md": "@AGENTS.md\n\n<!-- Single-source bridge: canonical repo rules live in AGENTS.md. -->\n",
+          ".cursor/rules/agents-bridge.mdc": [
+            "---",
+            'description: "Canonical repository rules synced from AGENTS.md"',
+            "alwaysApply: true",
+            "---",
+            "",
+            canonical.trim(),
+            ""
+          ].join("\n"),
+          ".github/copilot-instructions.md": `<!-- Synced from AGENTS.md via RuleBridge -->\n\n${canonical}`,
+          ".windsurfrules": `<!-- Synced from AGENTS.md via RuleBridge -->\n\n${canonical}`,
+          "GEMINI.md": `<!-- Synced from AGENTS.md via RuleBridge -->\n\n${canonical}`
+        };
+      }
+
+      function updateAll() {
+        const raw = sourceInput.value;
+        const report = lintRules(raw, sourceFormatEl.value);
+        currentReport = report;
+
+        kpiScore.textContent = `${report.score}/100`;
+        kpiScore.className = `kpi-val ${report.score >= 85 ? "good" : report.score >= 60 ? "warn" : "bad"}`;
+        kpiFormat.textContent = FORMAT_LABELS[report.format] || report.format;
+        kpiLines.textContent = `${report.lineCount} / 150`;
+        kpiLines.className = `kpi-val ${report.lineCount > 150 ? "warn" : ""}`;
+        kpiTokens.textContent = report.estTokens.toLocaleString();
+        kpiIssues.textContent = `${report.errors} / ${report.warnings}`;
+        kpiIssues.className = `kpi-val ${report.errors > 0 ? "bad" : report.warnings > 0 ? "warn" : "good"}`;
+
+        if (report.findings.length === 0) {
+          findingsContainer.innerHTML = '<div class="pass-banner">All 12 harness checks passed. Ready for multi-agent sync.</div>';
+        } else {
+          findingsContainer.innerHTML = report.findings.map((f) => `
+            <article class="finding">
+              <div class="finding-head">
+                <span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span>
+                <span class="rule-id">${esc(f.id)}</span>
+                <span class="finding-title">${esc(f.title)}</span>
+              </div>
+              <p class="finding-detail">${esc(f.detail)}</p>
+            </article>
+          `).join("");
+        }
+
+        const targetFmt = targetFormatEl.value;
+        mdcGlobsEl.classList.toggle("hidden", targetFmt !== "cursor-mdc");
+        bridgeWrap.classList.toggle("hidden", targetFmt !== "claude");
+        convertOutput.textContent = convertRules(raw, targetFmt);
+
+        currentBundle = buildSyncBundle(raw);
+        const fileNames = Object.keys(currentBundle);
+        if (!currentBundle[activeBundleFile]) activeBundleFile = fileNames[0];
+        bundlePills.innerHTML = fileNames.map((name) => `
+          <button type="button" class="file-pill${name === activeBundleFile ? " active" : ""}" data-file="${esc(name)}">${esc(name)}</button>
+        `).join("");
+        bundleOutput.textContent = currentBundle[activeBundleFile] || "";
+      }
+
+      function getActiveOutput() {
+        if (activeTab === "lint") {
+          return { text: JSON.stringify(currentReport, null, 2), filename: "rulebridge-audit.json" };
+        }
+        if (activeTab === "convert") {
+          return { text: convertOutput.textContent, filename: FORMAT_FILENAMES[targetFormatEl.value] || "AGENTS.md" };
+        }
+        return { text: currentBundle[activeBundleFile] || "", filename: activeBundleFile.split("/").pop() || "AGENTS.md" };
+      }
+
+      function switchTab(next) {
+        activeTab = next;
+        tabBtns.forEach((b) => b.setAttribute("aria-selected", String(b.getAttribute("data-tab") === next)));
+        Object.entries(tabPanels).forEach(([key, el]) => el.classList.toggle("hidden", key !== next));
+      }
+
+      tabBtns.forEach((btn) => btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab"))));
+
+      bundlePills.addEventListener("click", (e) => {
+        const pill = e.target.closest(".file-pill[data-file]");
+        if (!pill) return;
+        activeBundleFile = pill.getAttribute("data-file");
+        updateAll();
+      });
+
+      presetSelect.addEventListener("change", () => {
+        const key = presetSelect.value;
+        if (!key || !PRESETS[key]) return;
+        currentFileName = key === "broken-mdc" ? "project.mdc" : key === "claude-imports" ? "CLAUDE.md" : "AGENTS.md";
+        sourceFormatEl.value = "auto";
+        sourceInput.value = PRESETS[key];
+        updateAll();
+        showToast(`Loaded preset: ${currentFileName}`);
+      });
+
+      sourceInput.addEventListener("input", updateAll);
+      sourceFormatEl.addEventListener("change", updateAll);
+      targetFormatEl.addEventListener("change", updateAll);
+      mdcGlobsEl.addEventListener("input", updateAll);
+      bridgeChk.addEventListener("change", updateAll);
+
+      document.getElementById("autofix-btn").addEventListener("click", () => {
+        const fmt = sourceFormatEl.value === "auto" ? detectFormat(sourceInput.value, currentFileName) : sourceFormatEl.value;
+        const target = fmt === "cursorrules" ? "cursor-mdc" : fmt;
+        sourceInput.value = autoFixRules(sourceInput.value, target);
+        if (fmt === "cursorrules") {
+          currentFileName = "project.mdc";
+          sourceFormatEl.value = "cursor-mdc";
+        }
+        updateAll();
+        showToast("Applied deterministic auto-fixes.");
+      });
+
+      document.getElementById("copy-output-btn").addEventListener("click", async () => {
+        const { text } = getActiveOutput();
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast("Copied to clipboard.");
+        } catch {
+          showToast("Clipboard unavailable in this browser context.");
+        }
+      });
+
+      document.getElementById("download-output-btn").addEventListener("click", () => {
+        const { text, filename } = getActiveOutput();
+        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`Downloaded ${filename}`);
+      });
+
+      document.getElementById("file-upload").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        currentFileName = file.name;
+        sourceFormatEl.value = "auto";
+        file.text().then((txt) => {
+          sourceInput.value = txt;
+          updateAll();
+          showToast(`Opened ${file.name}`);
+        });
+      });
+
+      editorPanel.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        editorPanel.classList.add("drop-active");
+      });
+      editorPanel.addEventListener("dragleave", () => editorPanel.classList.remove("drop-active"));
+      editorPanel.addEventListener("drop", (e) => {
+        e.preventDefault();
+        editorPanel.classList.remove("drop-active");
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!file) return;
+        currentFileName = file.name;
+        sourceFormatEl.value = "auto";
+        file.text().then((txt) => {
+          sourceInput.value = txt;
+          updateAll();
+          showToast(`Loaded ${file.name}`);
+        });
+      });
+
+      // Boot with the broken .mdc example so visitors see all diagnostics immediately
+      currentFileName = "project.mdc";
+      sourceInput.value = PRESETS["broken-mdc"];
+      updateAll();
+    })();
+  </script>
+</body>
+</html>

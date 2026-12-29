@@ -1,0 +1,27 @@
+{
+  "name": "rulebridge",
+  "version": "1.0.0",
+  "description": "100% offline AI coding agent rules converter, 12-check harness linter, and single-source context sync for AGENTS.md, CLAUDE.md, Cursor .mdc, GitHub Copilot, Windsurf, and Gemini CLI.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "rulebridge": "./cli/rulebridge.mjs"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "scripts": {
+    "cli": "node cli/rulebridge.mjs",
+    "test": "node --test tests/rulebridge.test.mjs"
+  },
+  "keywords": [
+    "agents-md",
+    "claude-md",
+    "cursor-rules",
+    "copilot-instructions",
+    "gemini-cli",
+    "ai-coding-agents",
+    "linter",
+    "developer-tools"
+  ]
+}
