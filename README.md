@@ -30,7 +30,7 @@ flowchart LR
 ## Features
 
 - **100% offline web workbench (`index.html`):** Inline CSS and Vanilla JS with zero external CDNs. Drag and drop any rule file, view the 0–100 harness score, run one-click auto-fixes, convert between 6 formats, or preview and download the full single-source sync bundle.
-- **Zero-dependency Node.js CLI (`cli/rulebridge.mjs`):** Run `audit`, `convert`, and `sync` in local terminals, pre-commit hooks, or GitHub Actions (`--fail-on-error`, `--json`).
+- **Zero-dependency Node.js CLI (`cli/rulebridge.mjs`):** Run `audit`, `fix`, `convert`, and `sync` in local terminals, pre-commit hooks, or GitHub Actions (`--fail-on-error`, `--min-score`, `--check`, `--json`). Automatically discovers all `.cursor/rules/*.mdc` files in a repository.
 - **12 deterministic harness checks:**
 
 | Check | Severity | What It Catches |
@@ -58,14 +58,20 @@ Open `index.html` directly in any browser (no build step or `npm install` needed
 git clone https://github.com/NetherMite-Dev/RuleBridge.git
 cd RuleBridge
 
-# Audit all agent rule files in a repo (exits 1 on errors)
-node cli/rulebridge.mjs audit . --fail-on-error
+# Audit all agent rule files (including all .cursor/rules/*.mdc) with CI thresholds
+node cli/rulebridge.mjs audit . --fail-on-error --min-score 85
 
-# Convert legacy .cursorrules to quoted Cursor .mdc
-node cli/rulebridge.mjs convert .cursorrules --to cursor-mdc --out .cursor/rules/project.mdc
+# Auto-fix broken .mdc frontmatter, leaked @imports, and duplicate H2 sections in place
+node cli/rulebridge.mjs fix .cursor/rules/api.mdc --in-place
+
+# Convert legacy .cursorrules to scoped Cursor .mdc with glob targeting
+node cli/rulebridge.mjs convert .cursorrules --to cursor-mdc --globs "**/*.ts" --out .cursor/rules/project.mdc
 
 # Generate single-source bridge files for all 6 agents from AGENTS.md
 node cli/rulebridge.mjs sync AGENTS.md --out .
+
+# Verify in CI that no synced agent rule files have drifted out of sync
+node cli/rulebridge.mjs sync AGENTS.md --out . --check
 
 # Run test suite
 npm test

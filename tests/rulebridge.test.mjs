@@ -1,16 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   autoFixRules,
   buildSyncBundle,
+  checkSyncDrift,
   convertRules,
   detectFormat,
+  discoverRuleFiles,
   lintRules,
 } from "../cli/rulebridge.mjs";
+
+const CLI_PATH = resolve(process.cwd(), "cli/rulebridge.mjs");
 
 test("detectFormat identifies all 7 agent rule formats by filename or content", () => {
   assert.equal(detectFormat("# Rules", "AGENTS.md"), "agents");
@@ -116,24 +120,82 @@ test("convertRules and buildSyncBundle generate valid 6-agent single-source brid
   }
 });
 
-test("CLI audit and sync subcommands execute cleanly end-to-end", () => {
+test("discoverRuleFiles dynamically finds custom .cursor/rules/*.mdc files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rulebridge-discover-"));
+  try {
+    mkdirSync(join(dir, ".cursor", "rules"), { recursive: true });
+    writeFileSync(join(dir, "AGENTS.md"), "# AGENTS.md\n", "utf8");
+    writeFileSync(join(dir, ".cursor", "rules", "frontend.mdc"), "# FE\n", "utf8");
+    writeFileSync(join(dir, ".cursor", "rules", "backend.mdc"), "# BE\n", "utf8");
+    writeFileSync(join(dir, ".cursor", "rules", "README.txt"), "ignore\n", "utf8");
+
+    const found = discoverRuleFiles(dir);
+    assert.equal(found.length, 3);
+    assert.ok(found.some((p) => p.endsWith("frontend.mdc")));
+    assert.ok(found.some((p) => p.endsWith("backend.mdc")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI audit, sync --check, fix --in-place, --min-score, and convert --globs execute end-to-end", () => {
   const dir = mkdtempSync(join(tmpdir(), "rulebridge-test-"));
   try {
     const agentsFile = join(dir, "AGENTS.md");
-    writeFileSync(agentsFile, "# AGENTS.md\n\n## Checks\nRun `npm test`.\n\n## Safety\nNever commit `.env`.\n", "utf8");
+    const canonical = "# AGENTS.md\n\n## Checks\nRun `npm test`.\n\n## Safety\nNever commit `.env`.\n";
+    writeFileSync(agentsFile, canonical, "utf8");
 
-    execFileSync("node", [resolve(process.cwd(), "cli/rulebridge.mjs"), "sync", agentsFile, "--out", dir], {
-      encoding: "utf8",
-    });
+    execFileSync("node", [CLI_PATH, "sync", agentsFile, "--out", dir], { encoding: "utf8" });
 
+    // sync --check passes when all 6 files match
+    const checkOk = spawnSync("node", [CLI_PATH, "sync", agentsFile, "--out", dir, "--check"], { encoding: "utf8" });
+    assert.equal(checkOk.status, 0, checkOk.stderr);
+
+    // Mutating one synced file causes sync --check to fail with drift details
+    writeFileSync(join(dir, "GEMINI.md"), "# Stale rules\n", "utf8");
+    const drift = checkSyncDrift(canonical, dir);
+    assert.equal(drift.inSync, false);
+    assert.deepEqual(drift.drifted, [{ path: "GEMINI.md", reason: "out-of-sync" }]);
+    const checkFail = spawnSync("node", [CLI_PATH, "sync", agentsFile, "--out", dir, "--check"], { encoding: "utf8" });
+    assert.equal(checkFail.status, 1);
+    assert.match(checkFail.stderr, /GEMINI\.md/);
+
+    // Re-sync and verify audit + --min-score 95 passes
+    execFileSync("node", [CLI_PATH, "sync", agentsFile, "--out", dir], { encoding: "utf8" });
     const out = execFileSync(
       "node",
-      [resolve(process.cwd(), "cli/rulebridge.mjs"), "audit", dir, "--json", "--fail-on-error"],
+      [CLI_PATH, "audit", dir, "--json", "--fail-on-error", "--min-score", "95"],
       { encoding: "utf8" }
     );
     const parsed = JSON.parse(out);
     assert.ok(Array.isArray(parsed) && parsed.length >= 6, "Audit should discover all synced files");
-    assert.ok(parsed.every((r) => r.errors === 0), "All synced files must pass audit with 0 errors");
+    assert.ok(parsed.every((r) => r.errors === 0 && r.score >= 95));
+
+    // CLI fix --in-place repairs broken .mdc frontmatter
+    const brokenMdc = join(dir, ".cursor", "rules", "custom-api.mdc");
+    writeFileSync(
+      brokenMdc,
+      '---\ndescription: API\nglobs: **/*.ts\nalwaysApply: "yes"\n---\nRun `npm test`.\nNever commit `.env`.\n',
+      "utf8"
+    );
+    const lowScore = spawnSync("node", [CLI_PATH, "audit", brokenMdc, "--min-score", "90"], { encoding: "utf8" });
+    assert.equal(lowScore.status, 1, "Broken .mdc should fail --min-score 90");
+
+    execFileSync("node", [CLI_PATH, "fix", brokenMdc, "--in-place"], { encoding: "utf8" });
+    const fixedAudit = spawnSync("node", [CLI_PATH, "audit", brokenMdc, "--fail-on-error", "--min-score", "95"], {
+      encoding: "utf8",
+    });
+    assert.equal(fixedAudit.status, 0, fixedAudit.stderr);
+
+    // CLI convert supports --globs and --description
+    const converted = execFileSync(
+      "node",
+      [CLI_PATH, "convert", agentsFile, "--to", "cursor-mdc", "--globs", "**/*.ts", "--description", "TS rules"],
+      { encoding: "utf8" }
+    );
+    assert.match(converted, /description: "TS rules"/);
+    assert.match(converted, /globs: "\*\*\/\*\.ts"/);
+    assert.match(converted, /alwaysApply: false/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -7,8 +7,9 @@
  * .github/copilot-instructions.md, .windsurfrules, GEMINI.md
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const FORMAT_META = {
   agents: { id: "agents", label: "AGENTS.md", defaultPath: "AGENTS.md", supportsFrontmatter: false, supportsImports: false },
@@ -280,7 +281,7 @@ export function autoFixRules(raw, targetFormat) {
 
   if (format === "cursor-mdc") {
     const desc = (fm.fields.description || "Repository engineering guidelines").replace(/^["']|["']$/g, "");
-    let globs = (fm.fields.globs || "").replace(/^["']|["']$/g, "");
+    const globs = (fm.fields.globs || "").replace(/^["']|["']$/g, "");
     const alwaysApply = fm.fields.alwaysApply === "false" ? "false" : "true";
     const fmLines = [
       "---",
@@ -303,7 +304,7 @@ export function convertRules(raw, targetFormat, options = {}) {
   const fixedBody = parseFrontmatter(autoFixRules(raw, targetFormat)).body.trim();
 
   if (targetFormat === "cursor-mdc") {
-    const desc = options.description || "Repository rules synced from AGENTS.md";
+    const desc = (options.description || "Repository rules synced from AGENTS.md").replace(/"/g, '\\"');
     const globs = options.globs ? `globs: "${options.globs.replace(/^["']|["']$/g, "")}"\n` : "";
     const alwaysApply = options.globs ? "false" : "true";
     return `---\ndescription: "${desc}"\n${globs}alwaysApply: ${alwaysApply}\n---\n\n${fixedBody}\n`;
@@ -336,51 +337,122 @@ export function buildSyncBundle(raw) {
   };
 }
 
-function discoverRuleFiles(targetPath) {
+export function checkSyncDrift(raw, outDir) {
+  const bundle = buildSyncBundle(raw);
+  const root = resolve(outDir);
+  const drifted = [];
+  for (const [relPath, expected] of Object.entries(bundle)) {
+    const dest = join(root, relPath);
+    if (!existsSync(dest)) {
+      drifted.push({ path: relPath, reason: "missing" });
+      continue;
+    }
+    const actual = readFileSync(dest, "utf8").replace(/\r\n/g, "\n");
+    if (actual !== expected) {
+      drifted.push({ path: relPath, reason: "out-of-sync" });
+    }
+  }
+  return { inSync: drifted.length === 0, checked: Object.keys(bundle).length, drifted };
+}
+
+export function discoverRuleFiles(targetPath) {
   const full = resolve(targetPath);
   if (!existsSync(full)) throw new Error(`Path not found: ${targetPath}`);
   const st = statSync(full);
   if (st.isFile()) return [full];
 
-  const candidates = [
+  const staticCandidates = [
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md",
     ".cursorrules",
     ".windsurfrules",
     ".github/copilot-instructions.md",
-    ".cursor/rules/agents-bridge.mdc",
-    ".cursor/rules/project.mdc",
   ];
-  return candidates.map((rel) => join(full, rel)).filter((p) => existsSync(p));
+  const found = staticCandidates.map((rel) => join(full, rel)).filter((p) => existsSync(p));
+
+  // Dynamically discover all .cursor/rules/*.mdc files (not just hardcoded filenames)
+  const cursorRulesDir = join(full, ".cursor", "rules");
+  if (existsSync(cursorRulesDir) && statSync(cursorRulesDir).isDirectory()) {
+    const mdcFiles = readdirSync(cursorRulesDir)
+      .filter((name) => name.toLowerCase().endsWith(".mdc"))
+      .sort()
+      .map((name) => join(cursorRulesDir, name));
+    found.push(...mdcFiles);
+  }
+
+  return [...new Set(found)];
+}
+
+const VALUE_FLAGS = new Set(["--to", "--out", "--format", "--min-score", "--globs", "--description"]);
+const BOOL_FLAGS = new Set(["--json", "--fail-on-error", "--bridge", "--in-place", "--check", "--help", "-h"]);
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const tok = argv[i];
+    if (BOOL_FLAGS.has(tok)) {
+      flags[tok.replace(/^-+/, "")] = true;
+    } else if (VALUE_FLAGS.has(tok)) {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("-")) {
+        throw new Error(`Missing value for ${tok}`);
+      }
+      flags[tok.slice(2)] = next;
+      i += 1;
+    } else if (tok.startsWith("--") && tok.includes("=")) {
+      const eq = tok.indexOf("=");
+      const key = tok.slice(0, eq);
+      const val = tok.slice(eq + 1);
+      if (!VALUE_FLAGS.has(key)) throw new Error(`Unknown option: ${key}`);
+      flags[key.slice(2)] = val;
+    } else if (tok.startsWith("-")) {
+      throw new Error(`Unknown option: ${tok}`);
+    } else {
+      positionals.push(tok);
+    }
+  }
+  return { positionals, flags };
 }
 
 function printHelp() {
-  console.log(`RuleBridge CLI v1.0.0 — AI Coding Agent Rules Linter, Converter & Sync
+  console.log(`RuleBridge CLI v1.1.0 — AI Coding Agent Rules Linter, Converter & Sync
 
 Usage:
-  rulebridge audit <file-or-dir> [--json] [--fail-on-error]
-  rulebridge convert <file> --to <agents|claude|cursor-mdc|copilot|windsurf|gemini> [--bridge] [--out <file>]
-  rulebridge sync <AGENTS.md> --out <dir>
+  rulebridge audit <file-or-dir> [--json] [--fail-on-error] [--min-score <0-100>]
+  rulebridge fix <file> [--format <fmt>] [--in-place | --out <file>]
+  rulebridge convert <file> --to <agents|claude|cursor-mdc|copilot|windsurf|gemini> [--bridge] [--globs <pat>] [--description <text>] [--out <file>]
+  rulebridge sync <AGENTS.md> --out <dir> [--check]
 
 Examples:
-  rulebridge audit . --fail-on-error
-  rulebridge convert .cursorrules --to cursor-mdc --out .cursor/rules/project.mdc
-  rulebridge sync AGENTS.md --out .
+  rulebridge audit . --fail-on-error --min-score 85
+  rulebridge fix .cursor/rules/api.mdc --in-place
+  rulebridge convert .cursorrules --to cursor-mdc --globs "**/*.ts" --out .cursor/rules/project.mdc
+  rulebridge sync AGENTS.md --out . --check
 `);
 }
 
-function runCli(argv) {
-  const [cmd, ...rest] = argv;
-  if (!cmd || cmd === "-h" || cmd === "--help") {
+export function runCli(argv) {
+  const { positionals, flags } = parseArgs(argv);
+  const [cmd, ...rest] = positionals;
+  if (!cmd || flags.h || flags.help) {
     printHelp();
     return 0;
   }
 
   if (cmd === "audit") {
-    const target = rest.find((a) => !a.startsWith("-")) || ".";
-    const asJson = rest.includes("--json");
-    const failOnError = rest.includes("--fail-on-error");
+    const target = rest[0] || ".";
+    const asJson = Boolean(flags.json);
+    const failOnError = Boolean(flags["fail-on-error"]);
+    let minScore = null;
+    if (flags["min-score"] !== undefined) {
+      minScore = Number.parseInt(flags["min-score"], 10);
+      if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+        throw new Error("--min-score must be an integer between 0 and 100.");
+      }
+    }
+
     const files = discoverRuleFiles(target);
     if (files.length === 0) {
       console.error(`No agent rule files found in ${target}`);
@@ -408,23 +480,53 @@ function runCli(argv) {
     }
 
     const totalErrors = reports.reduce((sum, r) => sum + r.errors, 0);
-    return failOnError && totalErrors > 0 ? 1 : 0;
+    const belowMin = minScore !== null && reports.some((r) => r.score < minScore);
+    return (failOnError && totalErrors > 0) || belowMin ? 1 : 0;
+  }
+
+  if (cmd === "fix") {
+    const file = rest[0];
+    if (!file) {
+      console.error("Usage: rulebridge fix <file> [--format <fmt>] [--in-place | --out <file>]");
+      return 1;
+    }
+    const srcPath = resolve(file);
+    const raw = readFileSync(srcPath, "utf8");
+    const targetFormat = flags.format || detectFormat(raw, srcPath);
+    if (!FORMAT_META[targetFormat]) {
+      throw new Error(`Unsupported format: ${targetFormat}`);
+    }
+    const fixed = autoFixRules(raw, targetFormat);
+    if (flags["in-place"]) {
+      writeFileSync(srcPath, fixed, "utf8");
+      console.log(`Fixed ${srcPath} in place (${targetFormat}).`);
+    } else if (flags.out) {
+      const dest = resolve(flags.out);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, fixed, "utf8");
+      console.log(`Wrote fixed ${targetFormat} rules to ${dest}`);
+    } else {
+      process.stdout.write(fixed);
+    }
+    return 0;
   }
 
   if (cmd === "convert") {
     const file = rest[0];
-    const toIdx = rest.indexOf("--to");
-    const targetFormat = toIdx >= 0 ? rest[toIdx + 1] : null;
-    const outIdx = rest.indexOf("--out");
-    const outPath = outIdx >= 0 ? rest[outIdx + 1] : null;
-    const bridgeToAgents = rest.includes("--bridge");
+    const targetFormat = flags.to || null;
+    const outPath = flags.out || null;
+    const bridgeToAgents = Boolean(flags.bridge);
 
     if (!file || !targetFormat) {
-      console.error("Usage: rulebridge convert <file> --to <format> [--bridge] [--out <file>]");
+      console.error("Usage: rulebridge convert <file> --to <format> [--bridge] [--globs <pat>] [--description <text>] [--out <file>]");
       return 1;
     }
     const raw = readFileSync(resolve(file), "utf8");
-    const converted = convertRules(raw, targetFormat, { bridgeToAgents });
+    const converted = convertRules(raw, targetFormat, {
+      bridgeToAgents,
+      globs: flags.globs,
+      description: flags.description,
+    });
     if (outPath) {
       const dest = resolve(outPath);
       mkdirSync(dirname(dest), { recursive: true });
@@ -438,13 +540,24 @@ function runCli(argv) {
 
   if (cmd === "sync") {
     const file = rest[0];
-    const outIdx = rest.indexOf("--out");
-    const outDir = outIdx >= 0 ? rest[outIdx + 1] : ".";
+    const outDir = flags.out || ".";
     if (!file) {
-      console.error("Usage: rulebridge sync <AGENTS.md> --out <dir>");
+      console.error("Usage: rulebridge sync <AGENTS.md> --out <dir> [--check]");
       return 1;
     }
     const raw = readFileSync(resolve(file), "utf8");
+    if (flags.check) {
+      const res = checkSyncDrift(raw, outDir);
+      if (res.inSync) {
+        console.log(`PASS: All ${res.checked} synced agent rule files match ${basename(file)}.`);
+        return 0;
+      }
+      console.error(`DRIFT: ${res.drifted.length} of ${res.checked} agent rule file(s) out of sync:`);
+      for (const item of res.drifted) {
+        console.error(`  - ${item.path} (${item.reason})`);
+      }
+      return 1;
+    }
     const bundle = buildSyncBundle(raw);
     const root = resolve(outDir);
     for (const [relPath, content] of Object.entries(bundle)) {
@@ -461,7 +574,8 @@ function runCli(argv) {
   return 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isMain) {
   try {
     process.exitCode = runCli(process.argv.slice(2));
   } catch (err) {
