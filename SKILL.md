@@ -1,7 +1,7 @@
 ---
 name: rulebridge-agent-rules-sync
 description: Audit, lint, auto-fix, and synchronize AI coding agent instruction files across AGENTS.md, CLAUDE.md, Cursor .cursor/rules/*.mdc, GitHub Copilot, Windsurf, and Gemini CLI from a single source of truth.
-version: 1.0.0
+version: 1.1.0
 license: MIT
 ---
 
@@ -28,4 +28,4 @@ Keep multi-agent repository rules consistent, concise, and free of cross-tool sy
      - `.github/copilot-instructions.md`
      - `.windsurfrules`
      - `GEMINI.md`
-5. **Re-verify:** Run `node cli/rulebridge.mjs audit . --fail-on-error` and confirm zero errors across all generated files.
+5. **Re-verify:** Run `node cli/rulebridge.mjs audit . --fail-on-error` and `node cli/rulebridge.mjs sync AGENTS.md --out . --check` to confirm zero errors and zero drift.

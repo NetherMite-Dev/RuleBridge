@@ -16,7 +16,10 @@
       --muted: #94a3b8;
       --accent: #10b981;
       --accent-soft: rgba(16, 185, 129, 0.16);
+      --accent-hover: rgba(16, 185, 129, 0.25);
+      --accent-border: rgba(16, 185, 129, 0.52);
       --accent-text: #a7f3d0;
+      --tab-hover: rgba(255, 255, 255, 0.05);
       --error: #f87171;
       --error-soft: rgba(248, 113, 113, 0.14);
       --warn: #fbbf24;
@@ -110,17 +113,19 @@
 
     .btn-primary {
       background: var(--accent-soft);
-      border-color: rgba(16, 185, 129, 0.55);
+      border-color: var(--accent-border);
       color: var(--accent-text);
     }
 
-    .btn-primary:hover { background-color: rgba(16, 185, 129, 0.25); color: var(--text); }
+    .btn-primary:hover { background-color: var(--accent-hover); color: var(--text); }
 
     .btn:focus-visible,
     select:focus-visible,
     input:focus-visible,
     textarea:focus-visible,
-    .tab-btn:focus-visible {
+    .tab-btn:focus-visible,
+    .file-pill:focus-visible,
+    footer a:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
@@ -264,11 +269,11 @@
       transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
-    .tab-btn:hover { color: var(--text); background-color: rgba(255, 255, 255, 0.05); }
+    .tab-btn:hover { color: var(--text); background-color: var(--tab-hover); }
 
     .tab-btn[aria-selected="true"] {
       background: var(--accent-soft);
-      border-color: rgba(16, 185, 129, 0.55);
+      border-color: var(--accent-border);
       color: var(--accent-text);
     }
 
@@ -329,7 +334,7 @@
     }
 
     .pass-banner {
-      border: 1px solid rgba(16, 185, 129, 0.45);
+      border: 1px solid var(--accent-border);
       background: var(--accent-soft);
       color: var(--accent-text);
       border-radius: 10px;
@@ -378,8 +383,8 @@
     }
 
     .file-pill {
-      min-height: 32px;
-      padding: 4px 10px;
+      min-height: 36px;
+      padding: 6px 11px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--bg);
@@ -387,11 +392,14 @@
       font-family: var(--mono);
       font-size: 11.5px;
       cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
+
+    .file-pill:hover { color: var(--text); border-color: var(--border-strong); }
 
     .file-pill.active {
       background: var(--accent-soft);
-      border-color: rgba(16, 185, 129, 0.55);
+      border-color: var(--accent-border);
       color: var(--accent-text);
     }
 
@@ -439,7 +447,7 @@
         </p>
       </div>
       <div class="top-actions">
-        <label class="btn" for="file-upload">Open File</label>
+        <button type="button" id="open-file-btn" class="btn">Open File</button>
         <input id="file-upload" type="file" class="hidden" accept=".md,.mdc,.txt,.cursorrules,.windsurfrules" />
         <button type="button" id="autofix-btn" class="btn btn-primary">Auto-Fix Issues</button>
         <a href="SKILL.md" class="btn">SKILL.md</a>
@@ -543,8 +551,8 @@
     </div>
 
     <footer>
-      <span>RuleBridge v1.0 &middot; Companion CLI: <code>node cli/rulebridge.mjs audit . --fail-on-error</code></span>
-      <span>MIT License &copy; 2026 <a href="https://github.com/NetherMite-Dev/RuleBridge" target="_blank" rel="noopener noreferrer">NetherMite-Dev</a></span>
+      <span>RuleBridge v1.1 &middot; Companion CLI: <code>node cli/rulebridge.mjs audit . --fail-on-error</code></span>
+      <span>MIT License &copy; 2026&ndash;2027 <a href="https://github.com/NetherMite-Dev/RuleBridge" target="_blank" rel="noopener noreferrer">NetherMite-Dev</a></span>
     </footer>
   </div>
 
@@ -937,9 +945,10 @@ Use /compact when switching subsystems.
         currentBundle = buildSyncBundle(raw);
         const fileNames = Object.keys(currentBundle);
         if (!currentBundle[activeBundleFile]) activeBundleFile = fileNames[0];
-        bundlePills.innerHTML = fileNames.map((name) => `
-          <button type="button" class="file-pill${name === activeBundleFile ? " active" : ""}" data-file="${esc(name)}">${esc(name)}</button>
-        `).join("");
+        bundlePills.innerHTML = fileNames.map((name) => {
+          const isSelected = name === activeBundleFile;
+          return `<button type="button" class="file-pill${isSelected ? " active" : ""}" data-file="${esc(name)}" aria-pressed="${isSelected}">${esc(name)}</button>`;
+        }).join("");
         bundleOutput.textContent = currentBundle[activeBundleFile] || "";
       }
 
@@ -1018,16 +1027,22 @@ Use /compact when switching subsystems.
         showToast(`Downloaded ${filename}`);
       });
 
-      document.getElementById("file-upload").addEventListener("change", (e) => {
-        const file = e.target.files && e.target.files[0];
+      const fileUpload = document.getElementById("file-upload");
+      function loadRuleFile(file, verb) {
         if (!file) return;
         currentFileName = file.name;
         sourceFormatEl.value = "auto";
         file.text().then((txt) => {
           sourceInput.value = txt;
           updateAll();
-          showToast(`Opened ${file.name}`);
+          showToast(`${verb} ${file.name}`);
         });
+      }
+
+      document.getElementById("open-file-btn").addEventListener("click", () => fileUpload.click());
+      fileUpload.addEventListener("change", (e) => {
+        loadRuleFile(e.target.files && e.target.files[0], "Opened");
+        fileUpload.value = "";
       });
 
       editorPanel.addEventListener("dragover", (e) => {
@@ -1038,15 +1053,7 @@ Use /compact when switching subsystems.
       editorPanel.addEventListener("drop", (e) => {
         e.preventDefault();
         editorPanel.classList.remove("drop-active");
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (!file) return;
-        currentFileName = file.name;
-        sourceFormatEl.value = "auto";
-        file.text().then((txt) => {
-          sourceInput.value = txt;
-          updateAll();
-          showToast(`Loaded ${file.name}`);
-        });
+        loadRuleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0], "Loaded");
       });
 
       // Boot with the broken .mdc example so visitors see all diagnostics immediately
